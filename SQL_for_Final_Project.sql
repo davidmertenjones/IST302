@@ -626,29 +626,735 @@ FROM BV05
 
 --BV11
 
+GO
+
+--BV11
+
+USE [2026DBFall_Joseph_Munyao_DB];
+GO
+
+/* BV11 (BQ11) – Every 2014 sale with its sales channel description and class, so channel performance can be reviewed */
+CREATE OR ALTER VIEW dbo.BV11_Sales_With_Channel
+AS
+SELECT
+    s.SALESTRANS_ID,
+    s.SALE_DATE,
+    s.CUST_ID,
+    s.PROD_ID,
+    s.QUANTITY_SOLD,
+    s.QUANTITY_SOLD * s.UNIT_PRICE AS AMOUNT_SOLD,
+    ch.CHANNEL_ID,
+    ch.CHANNEL_DESC,
+    ch.CHANNEL_CLASS
+FROM dbo.sales_new AS s
+INNER JOIN dbo.channels_new AS ch
+        ON s.CHANNEL_ID = ch.CHANNEL_ID
+WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101';
+GO
+
+/* Return the expected records: every 2014 sale with channel description and class */
+SELECT
+    SALESTRANS_ID,
+    SALE_DATE,
+    CUST_ID,
+    PROD_ID,
+    QUANTITY_SOLD,
+    AMOUNT_SOLD,
+    CHANNEL_ID,
+    CHANNEL_DESC,
+    CHANNEL_CLASS
+FROM dbo.BV11_Sales_With_Channel
+ORDER BY CHANNEL_CLASS, CHANNEL_DESC, SALE_DATE, SALESTRANS_ID;
+GO
+
+--validate BV11 created above
+
+/* 1. Row count: view vs. base table (2014 only). Expect view_rows = base_rows_2014. Any gap is sales dropped by the INNER JOIN. */
+SELECT
+    (SELECT COUNT(*) FROM dbo.BV11_Sales_With_Channel) AS view_rows,
+    (SELECT COUNT(*) FROM dbo.sales_new
+      WHERE SALE_DATE >= '20140101' AND SALE_DATE < '20150101') AS base_rows_2014;
+
+/* 2. Sales that were dropped (no matching channel). */
+SELECT s.*
+FROM dbo.sales_new AS s
+LEFT JOIN dbo.channels_new AS ch ON s.CHANNEL_ID = ch.CHANNEL_ID
+WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101'
+  AND ch.CHANNEL_ID IS NULL;
+
+/* 3. Duplicate rows (channel lookup must be unique on CHANNEL_ID). */
+SELECT SALESTRANS_ID, COUNT(*) AS cnt
+FROM dbo.BV11_Sales_With_Channel
+GROUP BY SALESTRANS_ID
+HAVING COUNT(*) > 1;
+
+SELECT CHANNEL_ID, COUNT(*) AS cnt
+FROM dbo.channels_new
+GROUP BY CHANNEL_ID
+HAVING COUNT(*) > 1;
+
+/* 4. Date range check. Expect min >= 2014-01-01 and max <= 2014-12-31. */
+SELECT MIN(SALE_DATE) AS min_sale_date,
+       MAX(SALE_DATE) AS max_sale_date
+FROM dbo.BV11_Sales_With_Channel;
+
+/* 5. Rows outside 2014 that leaked into the view */
+SELECT COUNT(*) AS rows_outside_2014
+FROM dbo.BV11_Sales_With_Channel
+WHERE SALE_DATE < '20140101' OR SALE_DATE >= '20150101';
+
+/* 6. Channel attributes match the lookup table */
+SELECT v.SALESTRANS_ID, v.CHANNEL_ID,
+       v.CHANNEL_DESC  AS view_desc,  ch.CHANNEL_DESC  AS table_desc,
+       v.CHANNEL_CLASS AS view_class, ch.CHANNEL_CLASS AS table_class
+FROM dbo.BV11_Sales_With_Channel AS v
+JOIN dbo.channels_new AS ch ON v.CHANNEL_ID = ch.CHANNEL_ID
+WHERE ISNULL(v.CHANNEL_DESC,  '') <> ISNULL(ch.CHANNEL_DESC,  '')
+   OR ISNULL(v.CHANNEL_CLASS, '') <> ISNULL(ch.CHANNEL_CLASS, '');
+
+/* 7. AMOUNT_SOLD recomputed independently from the base table */
+SELECT v.SALESTRANS_ID,
+       v.AMOUNT_SOLD AS view_amount,
+       s.QUANTITY_SOLD * s.UNIT_PRICE AS base_amount
+FROM dbo.BV11_Sales_With_Channel AS v
+JOIN dbo.sales_new AS s ON v.SALESTRANS_ID = s.SALESTRANS_ID
+WHERE ISNULL(v.AMOUNT_SOLD, -1) <> ISNULL(s.QUANTITY_SOLD * s.UNIT_PRICE, -1);
+
+/* 8. Total revenue and units: view vs. base. Both rows must match. */
+SELECT 'view' AS source, COUNT(*) AS txns,
+       SUM(QUANTITY_SOLD) AS units, SUM(AMOUNT_SOLD) AS revenue
+FROM dbo.BV11_Sales_With_Channel
+UNION ALL
+SELECT 'base', COUNT(*),
+       SUM(QUANTITY_SOLD), SUM(QUANTITY_SOLD * UNIT_PRICE)
+FROM dbo.sales_new
+WHERE SALE_DATE >= '20140101' AND SALE_DATE < '20150101';
+
+/* 9. Breakdown by channel: view vs. base (every channel's counts must match). */
+SELECT ch.CHANNEL_ID, ch.CHANNEL_DESC, ch.CHANNEL_CLASS,
+       COUNT(v.SALESTRANS_ID) AS view_rows,
+       (SELECT COUNT(*) FROM dbo.sales_new s
+         WHERE s.CHANNEL_ID = ch.CHANNEL_ID
+           AND s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101') AS base_rows
+FROM dbo.channels_new AS ch
+LEFT JOIN dbo.BV11_Sales_With_Channel AS v ON v.CHANNEL_ID = ch.CHANNEL_ID
+GROUP BY ch.CHANNEL_ID, ch.CHANNEL_DESC, ch.CHANNEL_CLASS
+ORDER BY ch.CHANNEL_ID;
+
+/* 10. Spot check: eyeball 1000 random rows against the source. */
+SELECT TOP (1000) *
+FROM dbo.BV11_Sales_With_Channel
+ORDER BY NEWID();
 
 
 --BV12
 
 
+USE [2026DBFall_Joseph_Munyao_DB];
+GO
+
+/* BV12 (BQ12) – Every channel, with its high-value (AMOUNT_SOLD > 500) (changed to 500 from 5000 to lower threshold to return values). Q4 2014 sales if any, plus the count of those sales per channel. Channels with no such sales show NULLs and a count of 0. */
+CREATE OR ALTER VIEW dbo.BV12_Channels_HighValue_Q4
+AS
+SELECT
+    ch.CHANNEL_ID,
+    ch.CHANNEL_DESC,
+    ch.CHANNEL_CLASS,
+    COUNT(s.SALESTRANS_ID) OVER (PARTITION BY ch.CHANNEL_ID) AS HIGH_VALUE_SALES_COUNT,
+    s.SALESTRANS_ID,
+    s.SALE_DATE,
+    s.CUST_ID,
+    s.PROD_ID,
+    s.QUANTITY_SOLD,
+    s.QUANTITY_SOLD * s.UNIT_PRICE AS AMOUNT_SOLD
+FROM dbo.sales_new AS s
+RIGHT JOIN dbo.channels_new AS ch
+        ON  s.CHANNEL_ID = ch.CHANNEL_ID
+        AND s.QUANTITY_SOLD * s.UNIT_PRICE > 500
+        AND s.SALE_DATE >= '20141001' AND s.SALE_DATE < '20150101';
+GO
+
+/* Channels with NO high-value sales in Q4 2014 */
+SELECT DISTINCT
+    CHANNEL_ID,
+    CHANNEL_DESC,
+    CHANNEL_CLASS,
+    HIGH_VALUE_SALES_COUNT          -- always 0 here
+FROM dbo.BV12_Channels_HighValue_Q4
+WHERE SALESTRANS_ID IS NULL
+ORDER BY CHANNEL_ID;
+GO
+
+/* Count of high-value sales per channel (every channel, including 0) */
+SELECT DISTINCT
+    CHANNEL_ID,
+    CHANNEL_DESC,
+    CHANNEL_CLASS,
+    HIGH_VALUE_SALES_COUNT
+FROM dbo.BV12_Channels_HighValue_Q4
+ORDER BY HIGH_VALUE_SALES_COUNT DESC, CHANNEL_ID;
+GO
+
+/* Channels with its matching high-value sales, if any */
+SELECT
+    CHANNEL_ID,
+    CHANNEL_DESC,
+    CHANNEL_CLASS,
+    HIGH_VALUE_SALES_COUNT,
+    SALESTRANS_ID,
+    SALE_DATE,
+    AMOUNT_SOLD
+FROM dbo.BV12_Channels_HighValue_Q4
+ORDER BY CHANNEL_ID, SALE_DATE, SALESTRANS_ID;
+GO
 
 --BV13
 
 
+USE [2026DBFall_Joseph_Munyao_DB];
+GO
+SET ANSI_NULLS ON; SET QUOTED_IDENTIFIER ON; SET ANSI_PADDING ON;
+SET ANSI_WARNINGS ON; SET ARITHABORT ON; SET CONCAT_NULL_YIELDS_NULL ON;
+SET NUMERIC_ROUNDABORT OFF;
+GO
+
+/* BV13 (BQ13) – 2014 total units sold and transaction count
+                 by product category and country subregion (standard view) */
+CREATE OR ALTER VIEW dbo.BV13_Units_By_Category_Subregion
+AS
+SELECT
+    p.PROD_CAT_DESC      AS PROD_CATEGORY,
+    co.COUNTRY_SUBREGION,
+    SUM(s.QUANTITY_SOLD) AS TOTAL_UNITS_SOLD,
+    COUNT(*)             AS TRANSACTION_COUNT
+FROM dbo.sales_new AS s
+INNER JOIN dbo.cust_new     AS c  ON s.CUST_ID    = c.CUST_ID
+INNER JOIN dbo.country_new  AS co ON c.COUNTRY_ID = co.COUNTRY_ID
+INNER JOIN dbo.products_new AS p  ON s.PROD_ID    = p.PROD_ID
+WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101'
+GROUP BY p.PROD_CAT_DESC, co.COUNTRY_SUBREGION;
+GO
+
+/* BV13 – indexed-view version (explicit CONVERT with style 112 is deterministic) */
+CREATE OR ALTER VIEW dbo.BV13_Units_By_Category_Subregion_IDX
+WITH SCHEMABINDING
+AS
+SELECT
+    p.PROD_CAT_DESC                 AS PROD_CATEGORY,
+    co.COUNTRY_SUBREGION,
+    SUM(ISNULL(s.QUANTITY_SOLD, 0)) AS TOTAL_UNITS_SOLD,
+    COUNT_BIG(*)                    AS TRANSACTION_COUNT
+FROM dbo.sales_new AS s
+INNER JOIN dbo.cust_new     AS c  ON s.CUST_ID    = c.CUST_ID
+INNER JOIN dbo.country_new  AS co ON c.COUNTRY_ID = co.COUNTRY_ID
+INNER JOIN dbo.products_new AS p  ON s.PROD_ID    = p.PROD_ID
+WHERE s.SALE_DATE >= CONVERT(DATETIME, '20140101', 112)
+  AND s.SALE_DATE <  CONVERT(DATETIME, '20150101', 112)
+GROUP BY p.PROD_CAT_DESC, co.COUNTRY_SUBREGION;
+GO
+CREATE UNIQUE CLUSTERED INDEX UCI_BV13
+ON dbo.BV13_Units_By_Category_Subregion_IDX (PROD_CATEGORY, COUNTRY_SUBREGION);
+GO
+
+/* 2014 units sold and transaction count by category and subregion */
+SELECT PROD_CATEGORY, COUNTRY_SUBREGION, TOTAL_UNITS_SOLD, TRANSACTION_COUNT
+FROM dbo.BV13_Units_By_Category_Subregion
+ORDER BY PROD_CATEGORY, COUNTRY_SUBREGION;
+GO
+
+/* Compare results from standard and indexed views */
+SELECT PROD_CATEGORY, COUNTRY_SUBREGION, TOTAL_UNITS_SOLD, TRANSACTION_COUNT
+FROM dbo.BV13_Units_By_Category_Subregion
+UNION ALL
+SELECT PROD_CATEGORY, COUNTRY_SUBREGION, TOTAL_UNITS_SOLD, TRANSACTION_COUNT
+FROM dbo.BV13_Units_By_Category_Subregion_IDX WITH (NOEXPAND)
+ORDER BY PROD_CATEGORY, COUNTRY_SUBREGION;
+GO
+
+/* Verification 1: grand totals must match across all three rows for std view, indexed view, and base tables */
+SELECT 'standard view' AS source, SUM(TOTAL_UNITS_SOLD) AS units, SUM(TRANSACTION_COUNT) AS txns
+FROM dbo.BV13_Units_By_Category_Subregion
+UNION ALL
+SELECT 'indexed view', SUM(TOTAL_UNITS_SOLD), SUM(TRANSACTION_COUNT)
+FROM dbo.BV13_Units_By_Category_Subregion_IDX WITH (NOEXPAND)
+UNION ALL
+SELECT 'base tables', SUM(s.QUANTITY_SOLD), COUNT(*)
+FROM dbo.sales_new AS s
+INNER JOIN dbo.cust_new     AS c  ON s.CUST_ID    = c.CUST_ID
+INNER JOIN dbo.country_new  AS co ON c.COUNTRY_ID = co.COUNTRY_ID
+INNER JOIN dbo.products_new AS p  ON s.PROD_ID    = p.PROD_ID
+WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101';
+GO
+
+/* Verification 2: 2014 sales lost by the joins. true false expected. */
+SELECT COUNT(*) AS sales_dropped_by_joins
+FROM dbo.sales_new AS s
+LEFT JOIN dbo.cust_new     AS c  ON s.CUST_ID    = c.CUST_ID
+LEFT JOIN dbo.country_new  AS co ON c.COUNTRY_ID = co.COUNTRY_ID
+LEFT JOIN dbo.products_new AS p  ON s.PROD_ID    = p.PROD_ID
+WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101'
+  AND (c.CUST_ID IS NULL OR co.COUNTRY_ID IS NULL OR p.PROD_ID IS NULL);
+GO
 
 --BV14
 
+USE [2026DBFall_Joseph_Munyao_DB];
+GO
 
+/* BV14 (BQ14) – 2014 largest and smallest quantity sold in a single transaction
+                 by product category and country region (standard view) */
+CREATE OR ALTER VIEW dbo.BV14_Qty_Extremes_Category_Region
+AS
+SELECT
+    p.PROD_CAT_DESC      AS PROD_CATEGORY,
+    co.COUNTRY_REGION,
+    MAX(s.QUANTITY_SOLD) AS MAX_QTY_SINGLE_TRANSACTION,
+    MIN(s.QUANTITY_SOLD) AS MIN_QTY_SINGLE_TRANSACTION
+FROM dbo.sales_new AS s
+INNER JOIN dbo.cust_new     AS c  ON s.CUST_ID    = c.CUST_ID
+INNER JOIN dbo.country_new  AS co ON c.COUNTRY_ID = co.COUNTRY_ID
+INNER JOIN dbo.products_new AS p  ON s.PROD_ID    = p.PROD_ID
+WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101'
+GROUP BY p.PROD_CAT_DESC, co.COUNTRY_REGION;
+GO
+
+/* Largest and smallest single-transaction quantity by category and region */
+SELECT
+    PROD_CATEGORY,
+    COUNTRY_REGION,
+    MAX_QTY_SINGLE_TRANSACTION,
+    MIN_QTY_SINGLE_TRANSACTION
+FROM dbo.BV14_Qty_Extremes_Category_Region
+ORDER BY PROD_CATEGORY, COUNTRY_REGION;
+GO
+
+/* Demand peaks: top 10 category/region combinations by largest single transaction */
+SELECT TOP (10)
+    PROD_CATEGORY,
+    COUNTRY_REGION,
+    MAX_QTY_SINGLE_TRANSACTION
+FROM dbo.BV14_Qty_Extremes_Category_Region
+ORDER BY MAX_QTY_SINGLE_TRANSACTION DESC;
+GO
+
+/* Low-volume: 10 combinations with the lowest largest-single-transaction quantity */
+SELECT TOP (10)
+    PROD_CATEGORY,
+    COUNTRY_REGION,
+    MAX_QTY_SINGLE_TRANSACTION
+FROM dbo.BV14_Qty_Extremes_Category_Region
+ORDER BY MAX_QTY_SINGLE_TRANSACTION ASC;
+GO
+
+/* Verification 1: recompute from the base tables with a different method
+   (ranked rows instead of GROUP BY) and compare with the view.
+   Expect 0 rows in both directions. */
+;WITH base AS (
+    SELECT DISTINCT
+        p.PROD_CAT_DESC AS PROD_CATEGORY,
+        co.COUNTRY_REGION,
+        MAX(s.QUANTITY_SOLD) OVER (PARTITION BY p.PROD_CAT_DESC, co.COUNTRY_REGION) AS MAX_QTY_SINGLE_TRANSACTION,
+        MIN(s.QUANTITY_SOLD) OVER (PARTITION BY p.PROD_CAT_DESC, co.COUNTRY_REGION) AS MIN_QTY_SINGLE_TRANSACTION
+    FROM dbo.sales_new AS s
+    INNER JOIN dbo.cust_new     AS c  ON s.CUST_ID    = c.CUST_ID
+    INNER JOIN dbo.country_new  AS co ON c.COUNTRY_ID = co.COUNTRY_ID
+    INNER JOIN dbo.products_new AS p  ON s.PROD_ID    = p.PROD_ID
+    WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101'
+)
+SELECT 'in base, not in view' AS issue, * FROM (SELECT * FROM base EXCEPT SELECT * FROM dbo.BV14_Qty_Extremes_Category_Region) AS a
+UNION ALL
+SELECT 'in view, not in base', * FROM (SELECT * FROM dbo.BV14_Qty_Extremes_Category_Region EXCEPT SELECT * FROM base) AS b;
+GO
+
+/* Verification 2: overall max/min across the view must equal the overall
+   max/min of 2014 sales that join to a customer, country and product. */
+SELECT 'view' AS source,
+       MAX(MAX_QTY_SINGLE_TRANSACTION) AS overall_max,
+       MIN(MIN_QTY_SINGLE_TRANSACTION) AS overall_min
+FROM dbo.BV14_Qty_Extremes_Category_Region
+UNION ALL
+SELECT 'base tables',
+       MAX(s.QUANTITY_SOLD),
+       MIN(s.QUANTITY_SOLD)
+FROM dbo.sales_new AS s
+INNER JOIN dbo.cust_new     AS c  ON s.CUST_ID    = c.CUST_ID
+INNER JOIN dbo.country_new  AS co ON c.COUNTRY_ID = co.COUNTRY_ID
+INNER JOIN dbo.products_new AS p  ON s.PROD_ID    = p.PROD_ID
+WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101';
+GO
+
+/* Verification 3: Sanity check. */
+SELECT * FROM dbo.BV14_Qty_Extremes_Category_Region
+WHERE MIN_QTY_SINGLE_TRANSACTION > MAX_QTY_SINGLE_TRANSACTION;   -- min above max
+
+SELECT * FROM dbo.BV14_Qty_Extremes_Category_Region
+WHERE MAX_QTY_SINGLE_TRANSACTION IS NULL
+   OR MIN_QTY_SINGLE_TRANSACTION IS NULL;                         -- no usable quantities
+GO
+
+/* Verification 4: 2014 sales lost by the joins (no matching customer, country or product).
+   Expect 0. */
+SELECT COUNT(*) AS sales_dropped_by_joins
+FROM dbo.sales_new AS s
+LEFT JOIN dbo.cust_new     AS c  ON s.CUST_ID    = c.CUST_ID
+LEFT JOIN dbo.country_new  AS co ON c.COUNTRY_ID = co.COUNTRY_ID
+LEFT JOIN dbo.products_new AS p  ON s.PROD_ID    = p.PROD_ID
+WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101'
+  AND (c.CUST_ID IS NULL OR co.COUNTRY_ID IS NULL OR p.PROD_ID IS NULL);
+GO
 
 --BV15
 
+USE [2026DBFall_Joseph_Munyao_DB];
+GO
 
+/* BV15 (BQ15) – 2014 total revenue by sales channel class and month (standard view; INNER JOIN of sales_new and channels_new) */
+
+CREATE OR ALTER VIEW dbo.BV15_Revenue_By_ChannelClass_Month
+AS
+SELECT
+    ch.CHANNEL_CLASS,
+    MONTH(s.SALE_DATE)                      AS SALE_MONTH,
+    DATENAME(MONTH, s.SALE_DATE)            AS SALE_MONTH_NAME,
+    SUM(s.QUANTITY_SOLD * s.UNIT_PRICE)     AS TOTAL_REVENUE
+FROM dbo.sales_new AS s
+INNER JOIN dbo.channels_new AS ch
+        ON s.CHANNEL_ID = ch.CHANNEL_ID
+WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101'
+GROUP BY ch.CHANNEL_CLASS, MONTH(s.SALE_DATE), DATENAME(MONTH, s.SALE_DATE);
+GO
+
+/* 2014 revenue by channel class and month */
+SELECT
+    CHANNEL_CLASS,
+    SALE_MONTH,
+    SALE_MONTH_NAME,
+    TOTAL_REVENUE
+FROM dbo.BV15_Revenue_By_ChannelClass_Month
+ORDER BY SALE_MONTH, CHANNEL_CLASS;
+GO
+
+/* 2014 revenue per channel class, with each class's share of the year */
+SELECT
+    CHANNEL_CLASS,
+    SUM(TOTAL_REVENUE) AS REVENUE_2014,
+    CAST(100.0 * SUM(TOTAL_REVENUE)
+         / NULLIF(SUM(SUM(TOTAL_REVENUE)) OVER (), 0) AS DECIMAL(5,2)) AS PCT_OF_2014_REVENUE
+FROM dbo.BV15_Revenue_By_ChannelClass_Month
+GROUP BY CHANNEL_CLASS
+ORDER BY REVENUE_2014 DESC;
+GO
+
+/* Peak revenue month for each channel class */
+SELECT CHANNEL_CLASS, SALE_MONTH, SALE_MONTH_NAME, TOTAL_REVENUE
+FROM (
+    SELECT *, RANK() OVER (PARTITION BY CHANNEL_CLASS ORDER BY TOTAL_REVENUE DESC) AS rnk
+    FROM dbo.BV15_Revenue_By_ChannelClass_Month
+) AS r
+WHERE rnk = 1
+ORDER BY CHANNEL_CLASS;
+GO
+
+/* Verification 1: grand total, view vs. base tables. Both rows must match. */
+SELECT 'view' AS source, SUM(TOTAL_REVENUE) AS revenue
+FROM dbo.BV15_Revenue_By_ChannelClass_Month
+UNION ALL
+SELECT 'base tables', SUM(s.QUANTITY_SOLD * s.UNIT_PRICE)
+FROM dbo.sales_new AS s
+INNER JOIN dbo.channels_new AS ch ON s.CHANNEL_ID = ch.CHANNEL_ID
+WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101';
+GO
+
+/* Verification 2: row-by-row comparison against an independent calculation
+   (windowed sums instead of GROUP BY). Expect 0 rows. */
+;WITH base AS (
+    SELECT DISTINCT
+        ch.CHANNEL_CLASS,
+        MONTH(s.SALE_DATE) AS SALE_MONTH,
+        SUM(s.QUANTITY_SOLD * s.UNIT_PRICE)
+            OVER (PARTITION BY ch.CHANNEL_CLASS, MONTH(s.SALE_DATE)) AS TOTAL_REVENUE
+    FROM dbo.sales_new AS s
+    INNER JOIN dbo.channels_new AS ch ON s.CHANNEL_ID = ch.CHANNEL_ID
+    WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101'
+)
+SELECT 'in base, not in view' AS issue, * FROM
+    (SELECT CHANNEL_CLASS, SALE_MONTH, TOTAL_REVENUE FROM base
+     EXCEPT
+     SELECT CHANNEL_CLASS, SALE_MONTH, TOTAL_REVENUE FROM dbo.BV15_Revenue_By_ChannelClass_Month) AS a
+UNION ALL
+SELECT 'in view, not in base', * FROM
+    (SELECT CHANNEL_CLASS, SALE_MONTH, TOTAL_REVENUE FROM dbo.BV15_Revenue_By_ChannelClass_Month
+     EXCEPT
+     SELECT CHANNEL_CLASS, SALE_MONTH, TOTAL_REVENUE FROM base) AS b;
+GO
+
+/* Verification 3: months present, all within 1-12 and none outside 2014. Months with no sales for a class should not appear. */
+SELECT MIN(SALE_MONTH) AS first_month,
+       MAX(SALE_MONTH) AS last_month,
+       COUNT(DISTINCT SALE_MONTH) AS distinct_months
+FROM dbo.BV15_Revenue_By_ChannelClass_Month;
+
+SELECT COUNT(*) AS sales_outside_2014_in_scope
+FROM dbo.sales_new
+WHERE SALE_DATE < '20140101' OR SALE_DATE >= '20150101';   -- for reference only
+GO
+
+/* Verification 4: 2014 sales lost by the INNER JOIN (no matching channel). Expect 0. */
+SELECT COUNT(*) AS sales_dropped_by_join
+FROM dbo.sales_new AS s
+LEFT JOIN dbo.channels_new AS ch ON s.CHANNEL_ID = ch.CHANNEL_ID
+WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101'
+  AND ch.CHANNEL_ID IS NULL;
+GO
+
+/* Verification 5: NULL revenue rows (NULL quantity or price). Expect 0. */
+SELECT COUNT(*) AS sales_with_null_amount
+FROM dbo.sales_new
+WHERE SALE_DATE >= '20140101' AND SALE_DATE < '20150101'
+  AND (QUANTITY_SOLD IS NULL OR UNIT_PRICE IS NULL);
+GO
 
 --BV16
+
+USE [2026DBFall_Joseph_Munyao_DB];
+GO
+
+/* Column check: confirm the promo_new / sales_new column names (expect no MISSING) */
+SELECT t.TABLE_NAME, t.COLUMN_NAME,
+       CASE WHEN c.COLUMN_NAME IS NULL THEN 'MISSING' ELSE 'ok' END AS status
+FROM (VALUES
+    ('sales_new','PROMO_ID'), ('sales_new','SALE_DATE'),
+    ('sales_new','QUANTITY_SOLD'), ('sales_new','UNIT_PRICE'),
+    ('promo_new','PROMO_ID'), ('promo_new','PROMO_NAME'),
+    ('promo_new','PROMO_CATEGORY'), ('promo_new','PROMO_COST')
+) AS t(TABLE_NAME, COLUMN_NAME)
+LEFT JOIN INFORMATION_SCHEMA.COLUMNS c
+       ON c.TABLE_SCHEMA = 'dbo'
+      AND c.TABLE_NAME   = t.TABLE_NAME
+      AND c.COLUMN_NAME  = t.COLUMN_NAME;
+GO
+
+/* BV16 (BQ16) – 2014 transactions, revenue and promotion cost by promotion category (standard view; INNER JOIN of sales_new and promo_new). Sales are totalled per promotion first, so each promotion's cost is counted once. */
+CREATE OR ALTER VIEW dbo.BV16_Promotion_Performance_Cost
+AS
+SELECT
+    pm.PROMO_CATEGORY,
+    COUNT(*)            AS PROMOTIONS_WITH_SALES,
+    SUM(x.TXN_COUNT)    AS TRANSACTION_COUNT,
+    SUM(x.REVENUE)      AS TOTAL_REVENUE,
+    SUM(pm.PROMO_COST)  AS TOTAL_PROMO_COST
+FROM (
+    SELECT
+        s.PROMO_ID,
+        COUNT(*)                          AS TXN_COUNT,
+        SUM(s.QUANTITY_SOLD * s.UNIT_PRICE) AS REVENUE
+    FROM dbo.sales_new AS s
+    WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101'
+    GROUP BY s.PROMO_ID
+) AS x
+INNER JOIN dbo.promo_new AS pm
+        ON x.PROMO_ID = pm.PROMO_ID
+GROUP BY pm.PROMO_CATEGORY;
+GO
+
+/* 2014 transactions, revenue and cost by promotion category */
+SELECT
+    PROMO_CATEGORY,
+    PROMOTIONS_WITH_SALES,
+    TRANSACTION_COUNT,
+    TOTAL_REVENUE,
+    TOTAL_PROMO_COST
+FROM dbo.BV16_Promotion_Performance_Cost
+ORDER BY TOTAL_REVENUE DESC;
+GO
+
+/* Revenue per transaction, revenue per cost dollar, cost per transaction */
+SELECT
+    PROMO_CATEGORY,
+    TRANSACTION_COUNT,
+    TOTAL_REVENUE,
+    TOTAL_PROMO_COST,
+    CAST(TOTAL_REVENUE / NULLIF(TRANSACTION_COUNT, 0)  AS DECIMAL(18,2)) AS REVENUE_PER_TRANSACTION,
+    CAST(TOTAL_REVENUE / NULLIF(TOTAL_PROMO_COST, 0)   AS DECIMAL(18,2)) AS REVENUE_PER_COST_DOLLAR,
+    CAST(TOTAL_PROMO_COST / NULLIF(TRANSACTION_COUNT, 0) AS DECIMAL(18,2)) AS COST_PER_TRANSACTION
+FROM dbo.BV16_Promotion_Performance_Cost
+ORDER BY REVENUE_PER_COST_DOLLAR DESC;
+GO
+
+/* Cost of each promotion, with its 2014 transactions and revenue */
+SELECT
+    pm.PROMO_CATEGORY,
+    pm.PROMO_ID,
+    pm.PROMO_NAME,
+    pm.PROMO_COST,
+    COUNT(*)                            AS TRANSACTION_COUNT,
+    SUM(s.QUANTITY_SOLD * s.UNIT_PRICE) AS TOTAL_REVENUE
+FROM dbo.sales_new AS s
+INNER JOIN dbo.promo_new AS pm ON s.PROMO_ID = pm.PROMO_ID
+WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101'
+GROUP BY pm.PROMO_CATEGORY, pm.PROMO_ID, pm.PROMO_NAME, pm.PROMO_COST
+ORDER BY pm.PROMO_CATEGORY, TOTAL_REVENUE DESC;
+GO
+
+/* Verification 1: grand totals, view vs. base tables. Both rows must match. Base cost is taken once per distinct promotion that had 2014 sales. */
+SELECT 'view' AS source,
+       SUM(TRANSACTION_COUNT) AS txns,
+       SUM(TOTAL_REVENUE)     AS revenue,
+       SUM(TOTAL_PROMO_COST)  AS promo_cost
+FROM dbo.BV16_Promotion_Performance_Cost
+UNION ALL
+SELECT 'base tables',
+       (SELECT COUNT(*)
+          FROM dbo.sales_new AS s
+          INNER JOIN dbo.promo_new AS pm ON s.PROMO_ID = pm.PROMO_ID
+         WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101'),
+       (SELECT SUM(s.QUANTITY_SOLD * s.UNIT_PRICE)
+          FROM dbo.sales_new AS s
+          INNER JOIN dbo.promo_new AS pm ON s.PROMO_ID = pm.PROMO_ID
+         WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101'),
+       (SELECT SUM(pm.PROMO_COST)
+          FROM dbo.promo_new AS pm
+         WHERE EXISTS (SELECT 1 FROM dbo.sales_new AS s
+                        WHERE s.PROMO_ID = pm.PROMO_ID
+                          AND s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101'));
+GO
+
+/* Verification 2: Total whenever a promotion has more than one sale. */
+SELECT
+    SUM(pm.PROMO_COST) AS naive_overstated_cost,
+    (SELECT SUM(TOTAL_PROMO_COST) FROM dbo.BV16_Promotion_Performance_Cost) AS correct_cost
+FROM dbo.sales_new AS s
+INNER JOIN dbo.promo_new AS pm ON s.PROMO_ID = pm.PROMO_ID
+WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101';
+GO
+
+/* Verification 3: Row-by-row category check against the promotion-level detail. */
+;WITH detail AS (
+    SELECT pm.PROMO_CATEGORY,
+           COUNT(*) AS TRANSACTION_COUNT,
+           SUM(s.QUANTITY_SOLD * s.UNIT_PRICE) AS TOTAL_REVENUE
+    FROM dbo.sales_new AS s
+    INNER JOIN dbo.promo_new AS pm ON s.PROMO_ID = pm.PROMO_ID
+    WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101'
+    GROUP BY pm.PROMO_CATEGORY
+)
+SELECT 'in detail, not in view' AS issue, * FROM
+    (SELECT PROMO_CATEGORY, TRANSACTION_COUNT, TOTAL_REVENUE FROM detail
+     EXCEPT
+     SELECT PROMO_CATEGORY, TRANSACTION_COUNT, TOTAL_REVENUE FROM dbo.BV16_Promotion_Performance_Cost) AS a
+UNION ALL
+SELECT 'in view, not in detail', * FROM
+    (SELECT PROMO_CATEGORY, TRANSACTION_COUNT, TOTAL_REVENUE FROM dbo.BV16_Promotion_Performance_Cost
+     EXCEPT
+     SELECT PROMO_CATEGORY, TRANSACTION_COUNT, TOTAL_REVENUE FROM detail) AS b;
+GO
+
+/* Verification 4: 2014 sales not counted, split by reason. */
+SELECT
+    SUM(CASE WHEN s.PROMO_ID IS NULL THEN 1 ELSE 0 END) AS sales_without_promotion,   -- expected, not an error
+    SUM(CASE WHEN s.PROMO_ID IS NOT NULL AND pm.PROMO_ID IS NULL THEN 1 ELSE 0 END)
+        AS sales_with_unmatched_promo_id                                              -- expect 0
+FROM dbo.sales_new AS s
+LEFT JOIN dbo.promo_new AS pm ON s.PROMO_ID = pm.PROMO_ID
+WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101';
+GO
+
+/* Verification 5: NULL promotion costs */
+SELECT COUNT(*) AS promotions_with_null_cost
+FROM dbo.promo_new
+WHERE PROMO_COST IS NULL;
+GO
 
 
 
 --Users
+
+--Security access, accounts and mappings
+USE [2026DBFall_Joseph_Munyao_DB];
+GO
+
+/* Check if user exists and if not create   */
+IF DATABASE_PRINCIPAL_ID('U01') IS NULL CREATE USER U01 WITHOUT LOGIN;  -- Sales Manager
+IF DATABASE_PRINCIPAL_ID('U02') IS NULL CREATE USER U02 WITHOUT LOGIN;  -- Accountant / Finance
+IF DATABASE_PRINCIPAL_ID('U03') IS NULL CREATE USER U03 WITHOUT LOGIN;  -- Marketing Manager
+IF DATABASE_PRINCIPAL_ID('U04') IS NULL CREATE USER U04 WITHOUT LOGIN;  -- Inventory / Product Manager
+IF DATABASE_PRINCIPAL_ID('U05') IS NULL CREATE USER U05 WITHOUT LOGIN;  -- Executive / Senior Manager
+GO
+
+/* ---------------------------------------------------------------------
+   U01 – Sales Manager: read-only
+   --------------------------------------------------------------------- */
+GRANT SELECT ON dbo.BV01_MultiChannel_Customers          TO U01;
+GRANT SELECT ON dbo.BV02_Sales_By_Region_Category        TO U01;
+GRANT SELECT ON dbo.BV02_Sales_By_Region_Category_IDX    TO U01;
+GRANT SELECT ON dbo.BV11_Sales_With_Channel              TO U01;
+
+/* ---------------------------------------------------------------------
+   U02 – Accountant / Finance: read + record payments (BV04 updates PAYMENT_DATE)
+   --------------------------------------------------------------------- */
+GRANT SELECT  ON dbo.BV03_Customer_Payment_Status        TO U02;
+GRANT SELECT  ON dbo.BV15_Revenue_By_ChannelClass_Month  TO U02;
+GRANT EXECUTE ON dbo.BV04_Record_Payment                 TO U02;
+GRANT SELECT, UPDATE (PAYMENT_DATE) ON dbo.sales_new     TO U02;
+
+/* ---------------------------------------------------------------------
+   U03 – Marketing Manager: read + extend promotions (BV06 updates PROMO_END_DATE)
+   --------------------------------------------------------------------- */
+GRANT SELECT  ON dbo.BV05_Promotion_Sales                TO U03;
+GRANT SELECT  ON dbo.BV16_Promotion_Performance_Cost     TO U03;
+GRANT EXECUTE ON dbo.BV06_Extend_Promotion               TO U03;
+GRANT SELECT, UPDATE (PROMO_END_DATE) ON dbo.promo_new   TO U03;
+
+/* ---------------------------------------------------------------------
+   U04 – Inventory / Product Manager: read + delete unsold products (BV08)
+   --------------------------------------------------------------------- */
+GRANT SELECT  ON dbo.BV07_Products_Stopped_Selling       TO U04;
+GRANT SELECT  ON dbo.BV13_Units_By_Category_Subregion    TO U04;
+GRANT SELECT  ON dbo.BV13_Units_By_Category_Subregion_IDX TO U04;
+GRANT SELECT  ON dbo.BV14_Qty_Extremes_Category_Region   TO U04;
+GRANT EXECUTE ON dbo.BV08_Delete_Unsold_Products         TO U04;
+GRANT SELECT, DELETE ON dbo.products_new                 TO U04;
+GRANT SELECT ON dbo.sales_new                            TO U04;   -- BV08 checks sales with NOT EXISTS
+
+/* ---------------------------------------------------------------------
+   U05 – Executive / Senior Manager: read-only
+   --------------------------------------------------------------------- */
+GRANT SELECT ON dbo.BV09_Monthly_Revenue_Region_Channel  TO U05;
+GRANT SELECT ON dbo.BV10_HighValue_Slow_Shipments        TO U05;
+GRANT SELECT ON dbo.BV12_Channels_HighValue_Q4           TO U05;
+GO
+
+/* ---------------------------------------------------------------------
+   Verification 1: list every permission granted to U01–U05
+   --------------------------------------------------------------------- */
+SELECT  u.name                AS db_user,
+        p.permission_name,
+        o.name                AS object_name,
+        o.type_desc           AS object_type,
+        c.name                AS column_name        -- filled for column-level grants
+FROM sys.database_permissions AS p
+JOIN sys.database_principals  AS u ON u.principal_id = p.grantee_principal_id
+JOIN sys.objects              AS o ON o.object_id    = p.major_id
+LEFT JOIN sys.columns         AS c ON c.object_id    = p.major_id AND c.column_id = p.minor_id AND p.minor_id > 0
+WHERE u.name IN ('U01','U02','U03','U04','U05')
+  AND p.state_desc = 'GRANT'
+ORDER BY u.name, o.name, p.permission_name;
+GO
+
+/* Verification 2: test as U01 – allowed view works, base table is blocked */
+EXECUTE AS USER = 'U01';
+SELECT TOP (5) * FROM dbo.BV11_Sales_With_Channel;          -- expect rows
+BEGIN TRY
+    SELECT TOP (1) * FROM dbo.cust_new;                     -- expect permission denied
+    PRINT 'UNEXPECTED: U01 can read cust_new';
+END TRY
+BEGIN CATCH
+    PRINT 'OK – blocked: ' + ERROR_MESSAGE();
+END CATCH;
+REVERT;
+GO
+
+
 --Sales Manager
 CREATE USER U01 WITHOUT LOGIN
 
