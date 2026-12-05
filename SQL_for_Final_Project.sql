@@ -1,5 +1,5 @@
 --Skip ahead to Line 96 for table creation/data migration
-
+--View begin on Line 524
 SELECT DISTINCT CUST_MARITAL_STATUS
 FROM LIY26.dbo.LI_CUSTOMERS_EXT
 
