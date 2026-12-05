@@ -603,3 +603,69 @@ FROM sales_new
 
 SELECT SUM(TRANSACTIONS)
 FROM BV05
+
+--BV06
+
+
+
+--BV07
+
+
+
+--BV08
+
+
+
+--BV09
+
+
+
+--BV10
+
+
+
+--BV11
+
+
+
+--BV12
+
+
+
+--BV13
+
+
+
+--BV14
+
+
+
+--BV15
+
+
+
+--BV16
+
+
+
+--Users
+--Sales Manager
+CREATE USER U01 WITHOUT LOGIN
+
+--Accountant / Finance Manager
+CREATE USER U02 WITHOUT LOGIN
+
+--Marketing Manager 
+CREATE USER U03 WITHOUT LOGIN
+
+--Inventory / Product Manager 
+CREATE USER U04 WITHOUT LOGIN
+
+--Executive / Senior Manager
+CREATE USER U05 WITHOUT LOGIN
+
+
+
+
+
+
