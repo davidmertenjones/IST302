@@ -1268,6 +1268,93 @@ GO
 
 
 --Users
+
+--Security access, accounts and mappings
+USE [2026DBFall_Joseph_Munyao_DB];
+GO
+
+/* Check if user exists and if not create   */
+IF DATABASE_PRINCIPAL_ID('U01') IS NULL CREATE USER U01 WITHOUT LOGIN;  -- Sales Manager
+IF DATABASE_PRINCIPAL_ID('U02') IS NULL CREATE USER U02 WITHOUT LOGIN;  -- Accountant / Finance
+IF DATABASE_PRINCIPAL_ID('U03') IS NULL CREATE USER U03 WITHOUT LOGIN;  -- Marketing Manager
+IF DATABASE_PRINCIPAL_ID('U04') IS NULL CREATE USER U04 WITHOUT LOGIN;  -- Inventory / Product Manager
+IF DATABASE_PRINCIPAL_ID('U05') IS NULL CREATE USER U05 WITHOUT LOGIN;  -- Executive / Senior Manager
+GO
+
+/* ---------------------------------------------------------------------
+   U01 – Sales Manager: read-only
+   --------------------------------------------------------------------- */
+GRANT SELECT ON dbo.BV01_MultiChannel_Customers          TO U01;
+GRANT SELECT ON dbo.BV02_Sales_By_Region_Category        TO U01;
+GRANT SELECT ON dbo.BV02_Sales_By_Region_Category_IDX    TO U01;
+GRANT SELECT ON dbo.BV11_Sales_With_Channel              TO U01;
+
+/* ---------------------------------------------------------------------
+   U02 – Accountant / Finance: read + record payments (BV04 updates PAYMENT_DATE)
+   --------------------------------------------------------------------- */
+GRANT SELECT  ON dbo.BV03_Customer_Payment_Status        TO U02;
+GRANT SELECT  ON dbo.BV15_Revenue_By_ChannelClass_Month  TO U02;
+GRANT EXECUTE ON dbo.BV04_Record_Payment                 TO U02;
+GRANT SELECT, UPDATE (PAYMENT_DATE) ON dbo.sales_new     TO U02;
+
+/* ---------------------------------------------------------------------
+   U03 – Marketing Manager: read + extend promotions (BV06 updates PROMO_END_DATE)
+   --------------------------------------------------------------------- */
+GRANT SELECT  ON dbo.BV05_Promotion_Sales                TO U03;
+GRANT SELECT  ON dbo.BV16_Promotion_Performance_Cost     TO U03;
+GRANT EXECUTE ON dbo.BV06_Extend_Promotion               TO U03;
+GRANT SELECT, UPDATE (PROMO_END_DATE) ON dbo.promo_new   TO U03;
+
+/* ---------------------------------------------------------------------
+   U04 – Inventory / Product Manager: read + delete unsold products (BV08)
+   --------------------------------------------------------------------- */
+GRANT SELECT  ON dbo.BV07_Products_Stopped_Selling       TO U04;
+GRANT SELECT  ON dbo.BV13_Units_By_Category_Subregion    TO U04;
+GRANT SELECT  ON dbo.BV13_Units_By_Category_Subregion_IDX TO U04;
+GRANT SELECT  ON dbo.BV14_Qty_Extremes_Category_Region   TO U04;
+GRANT EXECUTE ON dbo.BV08_Delete_Unsold_Products         TO U04;
+GRANT SELECT, DELETE ON dbo.products_new                 TO U04;
+GRANT SELECT ON dbo.sales_new                            TO U04;   -- BV08 checks sales with NOT EXISTS
+
+/* ---------------------------------------------------------------------
+   U05 – Executive / Senior Manager: read-only
+   --------------------------------------------------------------------- */
+GRANT SELECT ON dbo.BV09_Monthly_Revenue_Region_Channel  TO U05;
+GRANT SELECT ON dbo.BV10_HighValue_Slow_Shipments        TO U05;
+GRANT SELECT ON dbo.BV12_Channels_HighValue_Q4           TO U05;
+GO
+
+/* ---------------------------------------------------------------------
+   Verification 1: list every permission granted to U01–U05
+   --------------------------------------------------------------------- */
+SELECT  u.name                AS db_user,
+        p.permission_name,
+        o.name                AS object_name,
+        o.type_desc           AS object_type,
+        c.name                AS column_name        -- filled for column-level grants
+FROM sys.database_permissions AS p
+JOIN sys.database_principals  AS u ON u.principal_id = p.grantee_principal_id
+JOIN sys.objects              AS o ON o.object_id    = p.major_id
+LEFT JOIN sys.columns         AS c ON c.object_id    = p.major_id AND c.column_id = p.minor_id AND p.minor_id > 0
+WHERE u.name IN ('U01','U02','U03','U04','U05')
+  AND p.state_desc = 'GRANT'
+ORDER BY u.name, o.name, p.permission_name;
+GO
+
+/* Verification 2: test as U01 – allowed view works, base table is blocked */
+EXECUTE AS USER = 'U01';
+SELECT TOP (5) * FROM dbo.BV11_Sales_With_Channel;          -- expect rows
+BEGIN TRY
+    SELECT TOP (1) * FROM dbo.cust_new;                     -- expect permission denied
+    PRINT 'UNEXPECTED: U01 can read cust_new';
+END TRY
+BEGIN CATCH
+    PRINT 'OK – blocked: ' + ERROR_MESSAGE();
+END CATCH;
+REVERT;
+GO
+
+
 --Sales Manager
 CREATE USER U01 WITHOUT LOGIN
 
