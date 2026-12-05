@@ -82,6 +82,10 @@ WHERE PROD_CATEGORY != PROD_CAT_DESC
 
 SELECT *
 FROM LIY26.dbo.LI_PRODUCTS
+WHERE PROD_CATEGORY = 'ELECTRONICS'
+
+SELECT *
+FROM LIY26.dbo.LI_PRODUCTS
 WHERE PROD_WEIGHT_CLASS = 4
 /*
 Only one product (Bounce, PROD_ID: 139) has a weight class other than 1
@@ -156,7 +160,7 @@ CREATE TABLE products_new (
     PROD_ID INT PRIMARY KEY NOT NULL,
     PROD_DESC VARCHAR(100) NOT NULL,
     PROD_LIST_PRICE MONEY NOT NULL CHECK(PROD_LIST_PRICE > 0),
-    PROD_CAT_DESC VARCHAR(100) NOT NULL CHECK(PROD_CAT_DESC IN (
+    PROD_CATEGORY VARCHAR(100) NOT NULL CHECK(PROD_CATEGORY IN (
         'Electronics', 'Hardware', 'Peripherals and Accessories', 'Photo', 'Software/Other')
     ),
     PROD_SUBCAT_DESC VARCHAR(100) NOT NULL CHECK(PROD_SUBCAT_DESC IN (
@@ -175,7 +179,7 @@ INSERT INTO products_new (
     PROD_ID,
     PROD_DESC,
     PROD_LIST_PRICE,
-    PROD_CAT_DESC,
+    PROD_CATEGORY,
     PROD_SUBCAT_DESC,  
     PROD_WEIGHT_CLASS,
     PROD_UNIT_OF_MEASURE,
@@ -474,10 +478,8 @@ FROM sales_new
 /*
 
 --Not sure how to do this yet... may need some sort of GROUP_BY statement and a correlated query for products_new?
-ALTER TABLE sales_new
-ADD CONSTRAINT new_unit_price CHECK(
-    UNIT_PRICE = products_new.LIST_PRICE OR SALE_DATE <= '2016-01-01'
-)
+CREATE TRIGGER new_sales
+
 */
 
 DROP TABLE IF EXISTS sales_new
@@ -513,7 +515,91 @@ WHERE TABLE_NAME='channels_new'
 SELECT CONSTRAINT_NAME, CONSTRAINT_TYPE
 FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
 WHERE TABLE_NAME='sales_new'
+GO;
 
 --When the insert operation was performed for LI_SALES_14 into sales_new, it took ~90 seconds.
 --SELECT @@LOCK_TIMEOUT AS lock_timeout_ms
 --SET LOCK_TIMEOUT 5000
+
+-- Table Views
+-- BV01
+
+CREATE VIEW BV01 --Create a view for Sales Manager
+AS 
+	SELECT DISTINCT cust.CUST_FIRST_NAME + ' ' + cust.CUST_LAST_NAME as FULLNAME
+	FROM sales_new as sales
+    JOIN cust_new as cust
+    ON cust.CUST_ID = sales.CUST_ID
+    WHERE cust.CUST_ID in (
+        SELECT sales.CUST_ID
+        FROM sales_new as sales
+        JOIN cust_new as cust
+        ON cust.CUST_ID = sales.CUST_ID
+        WHERE sales.CHANNEL_ID = 2
+        )
+        AND
+        cust.CUST_ID in (
+        SELECT sales.CUST_ID
+        FROM sales_new as sales
+        JOIN cust_new as cust
+        ON cust.CUST_ID = sales.CUST_ID
+        WHERE sales.CHANNEL_ID = 3)
+        AND
+        sales.SALE_DATE >= '2014-01-01'
+        AND
+        sales.SALE_DATE < '2015-01-01' 
+    
+WITH CHECK OPTION;
+
+SELECT * FROM BV01;
+
+-- BV02
+
+CREATE VIEW BV02 AS
+SELECT TOP 100 PERCENT
+    country.COUNTRY_NAME,
+    country.COUNTRY_REGION,
+    prod.PROD_CATEGORY,
+    SUM(sales.UNIT_PRICE * sales.QUANTITY_SOLD) as TOTAL_SALES,
+    COUNT(*) as NUM_TRANSACTIONS
+
+FROM sales_new as sales
+JOIN cust_new as cust
+ON cust.CUST_ID = sales.CUST_ID
+JOIN country_new as country
+ON cust.COUNTRY_ID = country.COUNTRY_ID
+JOIN products_new as prod
+ON sales.PROD_ID = prod.PROD_ID
+GROUP BY country.COUNTRY_NAME, country.COUNTRY_REGION, prod.PROD_CATEGORY
+ORDER BY country.COUNTRY_REGION, country.COUNTRY_NAME, prod.PROD_CATEGORY 
+WITH CHECK OPTION;
+
+SELECT * FROM BV02;
+
+--BV03
+
+CREATE VIEW BV03 AS
+SELECT cust.CUST_FIRST_NAME + ' ' + cust.CUST_LAST_NAME as FULLNAME, sales.SALESTRANS_ID, DATEDIFF(day, SALE_DATE, PAYMENT_DATE) AS PAYMENT_DAYS_LATE
+FROM sales_new as sales
+JOIN cust_new as cust
+ON cust.CUST_ID = sales.CUST_ID
+WHERE DATEDIFF(day, SALE_DATE, PAYMENT_DATE) >= 7
+WITH CHECK OPTION;
+
+SELECT * FROM BV03;
+
+--BV05
+CREATE VIEW BV05 AS
+SELECT promo.PROMO_ID, promo.PROMO_NAME, COUNT(*) AS TRANSACTIONS
+FROM sales_new as sales
+RIGHT JOIN promo_new as promo
+ON promo.PROMO_ID = sales.PROMO_ID
+GROUP BY promo.PROMO_ID, promo.PROMO_NAME
+WITH CHECK OPTION;
+
+
+SELECT COUNT(*)
+FROM sales_new
+
+SELECT SUM(TRANSACTIONS)
+FROM BV05
