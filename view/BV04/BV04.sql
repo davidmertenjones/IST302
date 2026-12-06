@@ -1,1 +1,19 @@
-TODO
+-- BV04: Every sale with its Days_To_Pay (U02 Accountant / Finance User)
+CREATE OR ALTER VIEW BV04_Record_Payment
+AS
+SELECT
+    SALESTRANS_ID,
+    SALE_DATE,
+    SHIPPING_DATE,
+    PAYMENT_DATE,
+    QUANTITY_SOLD,
+    UNIT_PRICE,
+    CUST_ID,
+    PROD_ID,
+    CHANNEL_ID,
+    PROMO_ID,
+    DATEDIFF(DAY, SALE_DATE, PAYMENT_DATE) AS DAYS_TO_PAY   -- NULL while unpaid
+FROM SALES_TRANSACTION;
+GO
+
+SELECT * FROM BV04_Record_Payment;

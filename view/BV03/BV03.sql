@@ -1,1 +1,16 @@
-TODO
+-- BV03: Sales paid 7 or more days after the sale (U02 Accountant / Finance User)
+CREATE OR ALTER VIEW BV03_Customer_Late_Payment_Status
+AS
+SELECT
+    c.CUST_ID,
+    c.CUST_FIRST_NAME + ' ' + c.CUST_LAST_NAME     AS FULLNAME,
+    s.SALESTRANS_ID,
+    s.SALE_DATE,
+    s.PAYMENT_DATE,
+    DATEDIFF(DAY, s.SALE_DATE, s.PAYMENT_DATE)     AS DAYS_TO_PAY
+FROM SALES_TRANSACTION AS s
+JOIN CUSTOMER          AS c ON c.CUST_ID = s.CUST_ID
+WHERE DATEDIFF(DAY, s.SALE_DATE, s.PAYMENT_DATE) >= 7;
+GO
+
+SELECT * FROM BV03_Customer_Payment_Status ORDER BY DAYS_TO_PAY DESC;

@@ -1,1 +1,20 @@
-TODO
+-- BV09: Every 2014 sale with its channel description and class (U01 Sales Manager)
+CREATE OR ALTER VIEW dbo.BV09_Sales_With_Channel
+AS
+SELECT
+    s.SALESTRANS_ID,
+    s.SALE_DATE,
+    s.CUST_ID,
+    s.PROD_ID,
+    s.QUANTITY_SOLD,
+    s.QUANTITY_SOLD * s.UNIT_PRICE AS AMOUNT_SOLD,
+    ch.CHANNEL_ID,
+    ch.CHANNEL_DESC,
+    ch.CHANNEL_CLASS
+FROM dbo.SALES_TRANSACTION AS s
+INNER JOIN dbo.CHANNEL AS ch
+        ON s.CHANNEL_ID = ch.CHANNEL_ID
+WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101';
+GO
+
+SELECT * FROM dbo.BV09_Sales_With_Channel ORDER BY SALE_DATE, SALESTRANS_ID;
