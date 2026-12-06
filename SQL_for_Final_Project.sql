@@ -478,22 +478,9 @@ FROM sales_new
 /*
 
 --Not sure how to do this yet... may need some sort of GROUP_BY statement and a correlated query for products_new?
-
 CREATE TRIGGER new_sales
-BEFORE UPDATE OF UNIT_PRICE
-ON sales_new
-FOR EACH ROW
-BEGIN
-WHEN
-END
 
 */
-
-
-
-
-
--- Table Drops
 
 DROP TABLE IF EXISTS sales_new
 DROP TABLE IF EXISTS cust_new
@@ -511,7 +498,7 @@ WHERE TABLE_NAME='country_new'
 
 SELECT CONSTRAINT_NAME, CONSTRAINT_TYPE
 FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
-WHERE TABLE_NAME='products_new'
+WHERE TABLE_NAME='product_new'
 
 SELECT CONSTRAINT_NAME, CONSTRAINT_TYPE
 FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
@@ -527,7 +514,8 @@ WHERE TABLE_NAME='channels_new'
 
 SELECT CONSTRAINT_NAME, CONSTRAINT_TYPE
 FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
-WHERE TABLE_NAME='sales_new';
+WHERE TABLE_NAME='sales_new'
+GO;
 
 --When the insert operation was performed for LI_SALES_14 into sales_new, it took ~90 seconds.
 --SELECT @@LOCK_TIMEOUT AS lock_timeout_ms
@@ -600,10 +588,6 @@ WITH CHECK OPTION;
 
 SELECT * FROM BV03;
 
---BV04
-
-
-
 --BV05
 CREATE VIEW BV05 AS
 SELECT promo.PROMO_ID, promo.PROMO_NAME, COUNT(*) AS TRANSACTIONS
@@ -615,132 +599,38 @@ WITH CHECK OPTION;
 
 
 SELECT COUNT(*)
-FROM sales_new;
+FROM sales_new
 
 SELECT SUM(TRANSACTIONS)
-FROM BV05;
+FROM BV05
 
 --BV06
 
-CREATE OR ALTER PROCEDURE BV06
-    @PromoId INT,
-    @Days    INT = 14
-AS
-BEGIN
-    SET NOCOUNT ON;
 
-    -- days must be positive
-    IF @Days <= 0
-    BEGIN
-        PRINT 'Days must be greater than 0.';
-        RETURN;
-    END
-
-    -- promotion must exist (and not NO PROMOTION)
-    IF NOT EXISTS (SELECT 1 FROM promo_new
-                   WHERE PROMO_ID = @PromoId
-                     AND PROMO_CATEGORY != 'NO PROMOTION')
-    BEGIN
-        PRINT 'Promotion not found.';
-        RETURN;
-    END
-
-    UPDATE promo_new
-    SET    PROMO_END_DATE = DATEADD(DAY, @Days, PROMO_END_DATE)
-    WHERE  PROMO_ID = @PromoId;
-
-    SELECT PROMO_ID, PROMO_NAME, PROMO_BEGIN_DATE, PROMO_END_DATE
-    FROM   promo_new
-    WHERE  PROMO_ID = @PromoId;
-END;
-GO
 
 --BV07
 
-CREATE OR ALTER VIEW BV07
-AS
-    -- sold in the first half of 2014
-    SELECT PROD_ID
-    FROM   sales_new
-    WHERE  SALE_DATE BETWEEN '2014-01-01' AND '2014-06-30'
 
-    EXCEPT
-
-    -- sold in the second half of 2014
-    SELECT PROD_ID
-    FROM   sales_new
-    WHERE  SALE_DATE BETWEEN '2014-07-01' AND '2014-12-31';
-GO
 
 --BV08
 
-CREATE OR ALTER PROCEDURE BV08
-AS
-BEGIN
-    SET NOCOUNT ON;
 
-    -- delete products with no sales
-    DELETE FROM products_new
-    OUTPUT deleted.PROD_ID, deleted.PROD_DESC
-    WHERE NOT EXISTS (SELECT 1 FROM sales_new
-                      WHERE sales_new.PROD_ID = products_new.PROD_ID);
-
-    PRINT CAST(@@ROWCOUNT AS VARCHAR(10)) + ' product(s) removed.';
-END;
-GO
 
 --BV09
 
-CREATE OR ALTER VIEW BV09
-WITH SCHEMABINDING
-AS
-    SELECT
-        MONTH(s.SALE_DATE)                            AS SALE_MONTH,
-        co.COUNTRY_REGION,
-        ch.CHANNEL_CLASS,
-        SUM(ISNULL(s.QUANTITY_SOLD * s.UNIT_PRICE, 0)) AS TOTAL_REVENUE,
-        SUM(s.QUANTITY_SOLD)                          AS TOTAL_UNITS,
-        COUNT_BIG(*)                                  AS TRANSACTION_COUNT
-    FROM dbo.sales_new    AS s
-    JOIN dbo.cust_new     AS c  ON c.CUST_ID     = s.CUST_ID
-    JOIN dbo.country_new  AS co ON co.COUNTRY_ID = c.COUNTRY_ID
-    JOIN dbo.channels_new AS ch ON ch.CHANNEL_ID = s.CHANNEL_ID
-    WHERE YEAR(s.SALE_DATE) = 2014
-    GROUP BY MONTH(s.SALE_DATE), co.COUNTRY_REGION, ch.CHANNEL_CLASS;
-GO
 
-CREATE UNIQUE CLUSTERED INDEX IX_BV09
-ON BV09 (SALE_MONTH, COUNTRY_REGION, CHANNEL_CLASS);
-GO
 
 --BV10
 
-CREATE OR ALTER VIEW BV10
-AS
-    SELECT TOP 100 PERCENT
-        s.SALESTRANS_ID,
-        s.SALE_DATE,
-        s.SHIPPING_DATE,
-        DATEDIFF(DAY, s.SALE_DATE, s.SHIPPING_DATE) AS DAYS_TO_SHIP,
-        s.QUANTITY_SOLD * s.UNIT_PRICE              AS AMOUNT_SOLD,
-        c.CUST_FIRST_NAME + ' ' + c.CUST_LAST_NAME  AS CUSTOMER_NAME,
-        co.COUNTRY_NAME,
-        p.PROD_ID,
-        p.PROD_DESC
-    FROM sales_new    AS s
-    JOIN cust_new     AS c  ON c.CUST_ID     = s.CUST_ID
-    JOIN country_new  AS co ON co.COUNTRY_ID = c.COUNTRY_ID
-    JOIN products_new AS p  ON p.PROD_ID     = s.PROD_ID
-    WHERE s.SALE_DATE BETWEEN '2014-01-01' AND '2014-12-31'
-      AND s.QUANTITY_SOLD * s.UNIT_PRICE > 1000
-      AND DATEDIFF(DAY, s.SALE_DATE, s.SHIPPING_DATE) > 2
-    ORDER BY DAYS_TO_SHIP DESC, AMOUNT_SOLD DESC;
+
+
+--BV11
 
 GO
 
 --BV11
 
---USE [2026DBFall_David_Mertenjones_DB];
+USE [2026DBFall_Joseph_Munyao_DB];
 GO
 
 /* BV11 (BQ11) – Every 2014 sale with its sales channel description and class, so channel performance can be reviewed */
@@ -860,7 +750,7 @@ ORDER BY NEWID();
 --BV12
 
 
---USE [2026DBFall_David_Mertenjones_DB];
+USE [2026DBFall_Joseph_Munyao_DB];
 GO
 
 /* BV12 (BQ12) – Every channel, with its high-value (AMOUNT_SOLD > 500) (changed to 500 from 5000 to lower threshold to return values). Q4 2014 sales if any, plus the count of those sales per channel. Channels with no such sales show NULLs and a count of 0. */
@@ -921,8 +811,8 @@ GO
 --BV13
 
 
---USE [2026DBFall_David_Mertenjones_DB];
---GO
+USE [2026DBFall_Joseph_Munyao_DB];
+GO
 SET ANSI_NULLS ON; SET QUOTED_IDENTIFIER ON; SET ANSI_PADDING ON;
 SET ANSI_WARNINGS ON; SET ARITHABORT ON; SET CONCAT_NULL_YIELDS_NULL ON;
 SET NUMERIC_ROUNDABORT OFF;
@@ -933,7 +823,7 @@ GO
 CREATE OR ALTER VIEW dbo.BV13_Units_By_Category_Subregion
 AS
 SELECT
-    p.PROD_CATEGORY      AS PROD_CATEGORY,
+    p.PROD_CAT_DESC      AS PROD_CATEGORY,
     co.COUNTRY_SUBREGION,
     SUM(s.QUANTITY_SOLD) AS TOTAL_UNITS_SOLD,
     COUNT(*)             AS TRANSACTION_COUNT
@@ -942,7 +832,7 @@ INNER JOIN dbo.cust_new     AS c  ON s.CUST_ID    = c.CUST_ID
 INNER JOIN dbo.country_new  AS co ON c.COUNTRY_ID = co.COUNTRY_ID
 INNER JOIN dbo.products_new AS p  ON s.PROD_ID    = p.PROD_ID
 WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101'
-GROUP BY p.PROD_CATEGORY, co.COUNTRY_SUBREGION;
+GROUP BY p.PROD_CAT_DESC, co.COUNTRY_SUBREGION;
 GO
 
 /* BV13 – indexed-view version (explicit CONVERT with style 112 is deterministic) */
@@ -950,7 +840,7 @@ CREATE OR ALTER VIEW dbo.BV13_Units_By_Category_Subregion_IDX
 WITH SCHEMABINDING
 AS
 SELECT
-    p.PROD_CATEGORY                 AS PROD_CATEGORY,
+    p.PROD_CAT_DESC                 AS PROD_CATEGORY,
     co.COUNTRY_SUBREGION,
     SUM(ISNULL(s.QUANTITY_SOLD, 0)) AS TOTAL_UNITS_SOLD,
     COUNT_BIG(*)                    AS TRANSACTION_COUNT
@@ -960,7 +850,7 @@ INNER JOIN dbo.country_new  AS co ON c.COUNTRY_ID = co.COUNTRY_ID
 INNER JOIN dbo.products_new AS p  ON s.PROD_ID    = p.PROD_ID
 WHERE s.SALE_DATE >= CONVERT(DATETIME, '20140101', 112)
   AND s.SALE_DATE <  CONVERT(DATETIME, '20150101', 112)
-GROUP BY p.PROD_CATEGORY, co.COUNTRY_SUBREGION;
+GROUP BY p.PROD_CAT_DESC, co.COUNTRY_SUBREGION;
 GO
 CREATE UNIQUE CLUSTERED INDEX UCI_BV13
 ON dbo.BV13_Units_By_Category_Subregion_IDX (PROD_CATEGORY, COUNTRY_SUBREGION);
@@ -1008,7 +898,7 @@ GO
 
 --BV14
 
---USE [2026DBFall_David_Mertenjones_DB];
+USE [2026DBFall_Joseph_Munyao_DB];
 GO
 
 /* BV14 (BQ14) – 2014 largest and smallest quantity sold in a single transaction
@@ -1115,7 +1005,7 @@ GO
 
 --BV15
 
---USE [2026DBFall_David_Mertenjones_DB];
+USE [2026DBFall_Joseph_Munyao_DB];
 GO
 
 /* BV15 (BQ15) – 2014 total revenue by sales channel class and month (standard view; INNER JOIN of sales_new and channels_new) */
@@ -1226,7 +1116,7 @@ GO
 
 --BV16
 
---USE [2026DBFall_David_Mertenjones_DB];
+USE [2026DBFall_Joseph_Munyao_DB];
 GO
 
 /* Column check: confirm the promo_new / sales_new column names (expect no MISSING) */
@@ -1380,7 +1270,7 @@ GO
 --Users
 
 --Security access, accounts and mappings
---USE [2026DBFall_David_Mertenjones_DB];
+USE [2026DBFall_Joseph_Munyao_DB];
 GO
 
 /* Check if user exists and if not create   */
