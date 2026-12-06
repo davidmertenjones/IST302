@@ -398,6 +398,7 @@ SELECT * FROM cust_new
 SELECT * FROM promo_new
 SELECT * FROM channels_new
 
+
 --Sales
 
 DROP TABLE IF EXISTS sales_new
@@ -593,10 +594,22 @@ SELECT * FROM BV03_Customer_Payment_Status;
 --BV04
 CREATE OR ALTER VIEW BV04_Record_Payment AS
 SELECT
-    sales.*,
+    sales.SALESTRANS_ID,
+    sales.SALE_DATE,
+    sales.SHIPPING_DATE,
+    sales.PAYMENT_DATE,
+    sales.QUANTITY_SOLD,
+    sales.UNIT_PRICE,
+    sales.CUST_ID,
+    sales.PROD_ID,
+    sales.CHANNEL_ID,
+    sales.PROMO_ID,
     DATEDIFF(day, SALE_DATE, PAYMENT_DATE) AS DAYS_TO_PAY
     
 FROM sales_new as sales
+GO
+
+SELECT * FROM BV04_Record_Payment
 GO
 
 --BV05
@@ -607,10 +620,6 @@ RIGHT JOIN promo_new as promo
 ON promo.PROMO_ID = sales.PROMO_ID
 GROUP BY promo.PROMO_ID, promo.PROMO_NAME
 WITH CHECK OPTION;
-
-
-SELECT COUNT(*)
-FROM sales_new
 
 SELECT SUM(TRANSACTIONS)
 FROM BV05_Promotion_Sales
@@ -732,6 +741,8 @@ AS
     ORDER BY DAYS_TO_SHIP DESC, AMOUNT_SOLD DESC;
 
 GO
+
+SELECT * FROM BV10_HighValue_Slow_Shipments
 
 --BV11
 
@@ -925,7 +936,7 @@ GO
 CREATE OR ALTER VIEW dbo.BV13_Units_By_Category_Subregion
 AS
 SELECT
-    p.PROD_CAT_DESC      AS PROD_CATEGORY,
+    p.PROD_CATEGORY      AS PROD_CATEGORY,
     co.COUNTRY_SUBREGION,
     SUM(s.QUANTITY_SOLD) AS TOTAL_UNITS_SOLD,
     COUNT(*)             AS TRANSACTION_COUNT
@@ -934,7 +945,7 @@ INNER JOIN dbo.cust_new     AS c  ON s.CUST_ID    = c.CUST_ID
 INNER JOIN dbo.country_new  AS co ON c.COUNTRY_ID = co.COUNTRY_ID
 INNER JOIN dbo.products_new AS p  ON s.PROD_ID    = p.PROD_ID
 WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101'
-GROUP BY p.PROD_CAT_DESC, co.COUNTRY_SUBREGION;
+GROUP BY p.PROD_CATEGORY, co.COUNTRY_SUBREGION;
 GO
 
 /* BV13 – indexed-view version (explicit CONVERT with style 112 is deterministic) */
@@ -942,7 +953,7 @@ CREATE OR ALTER VIEW dbo.BV13_Units_By_Category_Subregion_IDX
 WITH SCHEMABINDING
 AS
 SELECT
-    p.PROD_CAT_DESC                 AS PROD_CATEGORY,
+    p.PROD_CATEGORY                 AS PROD_CATEGORY,
     co.COUNTRY_SUBREGION,
     SUM(ISNULL(s.QUANTITY_SOLD, 0)) AS TOTAL_UNITS_SOLD,
     COUNT_BIG(*)                    AS TRANSACTION_COUNT
@@ -952,7 +963,7 @@ INNER JOIN dbo.country_new  AS co ON c.COUNTRY_ID = co.COUNTRY_ID
 INNER JOIN dbo.products_new AS p  ON s.PROD_ID    = p.PROD_ID
 WHERE s.SALE_DATE >= CONVERT(DATETIME, '20140101', 112)
   AND s.SALE_DATE <  CONVERT(DATETIME, '20150101', 112)
-GROUP BY p.PROD_CAT_DESC, co.COUNTRY_SUBREGION;
+GROUP BY p.PROD_CATEGORY, co.COUNTRY_SUBREGION;
 GO
 CREATE UNIQUE CLUSTERED INDEX UCI_BV13
 ON dbo.BV13_Units_By_Category_Subregion_IDX (PROD_CATEGORY, COUNTRY_SUBREGION);
@@ -1005,7 +1016,7 @@ GO
 CREATE OR ALTER VIEW dbo.BV14_Qty_Extremes_Category_Region
 AS
 SELECT
-    p.PROD_CAT_DESC      AS PROD_CATEGORY,
+    p.PROD_CATEGORY      AS PROD_CATEGORY,
     co.COUNTRY_REGION,
     MAX(s.QUANTITY_SOLD) AS MAX_QTY_SINGLE_TRANSACTION,
     MIN(s.QUANTITY_SOLD) AS MIN_QTY_SINGLE_TRANSACTION
@@ -1014,7 +1025,7 @@ INNER JOIN dbo.cust_new     AS c  ON s.CUST_ID    = c.CUST_ID
 INNER JOIN dbo.country_new  AS co ON c.COUNTRY_ID = co.COUNTRY_ID
 INNER JOIN dbo.products_new AS p  ON s.PROD_ID    = p.PROD_ID
 WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101'
-GROUP BY p.PROD_CAT_DESC, co.COUNTRY_REGION;
+GROUP BY p.PROD_CATEGORY, co.COUNTRY_REGION;
 GO
 
 /* Largest and smallest single-transaction quantity by category and region */
@@ -1050,10 +1061,10 @@ GO
    Expect 0 rows in both directions. */
 ;WITH base AS (
     SELECT DISTINCT
-        p.PROD_CAT_DESC AS PROD_CATEGORY,
+        p.PROD_CATEGORY AS PROD_CATEGORY,
         co.COUNTRY_REGION,
-        MAX(s.QUANTITY_SOLD) OVER (PARTITION BY p.PROD_CAT_DESC, co.COUNTRY_REGION) AS MAX_QTY_SINGLE_TRANSACTION,
-        MIN(s.QUANTITY_SOLD) OVER (PARTITION BY p.PROD_CAT_DESC, co.COUNTRY_REGION) AS MIN_QTY_SINGLE_TRANSACTION
+        MAX(s.QUANTITY_SOLD) OVER (PARTITION BY p.PROD_CATEGORY, co.COUNTRY_REGION) AS MAX_QTY_SINGLE_TRANSACTION,
+        MIN(s.QUANTITY_SOLD) OVER (PARTITION BY p.PROD_CATEGORY, co.COUNTRY_REGION) AS MIN_QTY_SINGLE_TRANSACTION
     FROM dbo.sales_new AS s
     INNER JOIN dbo.cust_new     AS c  ON s.CUST_ID    = c.CUST_ID
     INNER JOIN dbo.country_new  AS co ON c.COUNTRY_ID = co.COUNTRY_ID
@@ -1411,7 +1422,7 @@ GRANT SELECT ON dbo.BV17_Actual_Discount_Discount_Rate   TO U01;
    --------------------------------------------------------------------- */
 GRANT SELECT  ON dbo.BV03_Customer_Payment_Status        TO U02;
 GRANT SELECT  ON dbo.BV15_Revenue_By_ChannelClass_Month  TO U02;
-GRANT EXECUTE ON dbo.BV04_Record_Payment                 TO U02;
+GRANT SELECT ON dbo.BV04_Record_Payment                 TO U02;
 GRANT SELECT, UPDATE (PAYMENT_DATE) ON dbo.sales_new     TO U02;
 GRANT SELECT ON dbo.BV17_Actual_Discount_Discount_Rate   TO U02;
 
