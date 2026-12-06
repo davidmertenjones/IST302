@@ -148,6 +148,8 @@ GROUP BY COUNTRY_ID, COUNTRY_NAME, COUNTRY_REGION, COUNTRY_SUBREGION
 
 SELECT * FROM country_new
 
+SELECT DISTINCT COUNTRY_REGION FROM country_new
+
 --Product
 
 -- Keep PROD_SUBCAT_DESC, drop PROD_SUBCATEGORY
@@ -524,7 +526,7 @@ GO;
 -- Table Views
 -- BV01
 
-CREATE VIEW BV01 --Create a view for Sales Manager
+CREATE OR ALTER VIEW BV01_MultiChannel_Customers --Create a view for Sales Manager
 AS 
 	SELECT DISTINCT cust.CUST_FIRST_NAME + ' ' + cust.CUST_LAST_NAME as FULLNAME
 	FROM sales_new as sales
@@ -551,11 +553,11 @@ AS
     
 WITH CHECK OPTION;
 
-SELECT * FROM BV01;
+SELECT * FROM BV01_MultiChannel_Customers;
 
 -- BV02
 
-CREATE VIEW BV02 AS
+CREATE OR ALTER VIEW BV02_Sales_By_Region_Category AS
 SELECT TOP 100 PERCENT
     country.COUNTRY_NAME,
     country.COUNTRY_REGION,
@@ -574,22 +576,31 @@ GROUP BY country.COUNTRY_NAME, country.COUNTRY_REGION, prod.PROD_CATEGORY
 ORDER BY country.COUNTRY_REGION, country.COUNTRY_NAME, prod.PROD_CATEGORY 
 WITH CHECK OPTION;
 
-SELECT * FROM BV02;
+SELECT * FROM BV02_Sales_By_Region_Category;
 
 --BV03
 
-CREATE VIEW BV03 AS
-SELECT cust.CUST_FIRST_NAME + ' ' + cust.CUST_LAST_NAME as FULLNAME, sales.SALESTRANS_ID, DATEDIFF(day, SALE_DATE, PAYMENT_DATE) AS PAYMENT_DAYS_LATE
+CREATE OR ALTER VIEW BV03_Customer_Payment_Status AS
+SELECT cust.CUST_FIRST_NAME + ' ' + cust.CUST_LAST_NAME as FULLNAME, sales.SALESTRANS_ID, DATEDIFF(day, SALE_DATE, PAYMENT_DATE) AS DAYS_TO_PAY
 FROM sales_new as sales
 JOIN cust_new as cust
 ON cust.CUST_ID = sales.CUST_ID
 WHERE DATEDIFF(day, SALE_DATE, PAYMENT_DATE) >= 7
 WITH CHECK OPTION;
 
-SELECT * FROM BV03;
+SELECT * FROM BV03_Customer_Payment_Status;
+
+--BV04
+CREATE OR ALTER VIEW BV04_Record_Payment AS
+SELECT
+    sales.*,
+    DATEDIFF(day, SALE_DATE, PAYMENT_DATE) AS DAYS_TO_PAY
+    
+FROM sales_new as sales
+GO
 
 --BV05
-CREATE VIEW BV05 AS
+CREATE OR ALTER VIEW BV05_Promotion_Sales AS
 SELECT promo.PROMO_ID, promo.PROMO_NAME, COUNT(*) AS TRANSACTIONS
 FROM sales_new as sales
 RIGHT JOIN promo_new as promo
@@ -602,11 +613,11 @@ SELECT COUNT(*)
 FROM sales_new
 
 SELECT SUM(TRANSACTIONS)
-FROM BV05
+FROM BV05_Promotion_Sales
 
 --BV06
 
-CREATE OR ALTER PROCEDURE BV06
+CREATE OR ALTER PROCEDURE BV06_Extend_Promotion
     @PromoId INT,
     @Days    INT = 14
 AS
@@ -641,7 +652,7 @@ GO
 
 --BV07
 
-CREATE OR ALTER VIEW BV07
+CREATE OR ALTER VIEW BV07_Products_Stopped_Selling
 AS
     -- sold in the first half of 2014
     SELECT PROD_ID
@@ -658,7 +669,7 @@ GO
 
 --BV08
 
-CREATE OR ALTER PROCEDURE BV08
+CREATE OR ALTER PROCEDURE BV08_Delete_Unsold_Products
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -675,7 +686,7 @@ GO
 
 --BV09
 
-CREATE OR ALTER VIEW BV09
+CREATE OR ALTER VIEW BV09_Monthly_Revenue_Region_Channel
 WITH SCHEMABINDING
 AS
     SELECT
@@ -694,12 +705,12 @@ AS
 GO
 
 CREATE UNIQUE CLUSTERED INDEX IX_BV09
-ON BV09 (SALE_MONTH, COUNTRY_REGION, CHANNEL_CLASS);
+ON BV09_Monthly_Revenue_Region_Channel (SALE_MONTH, COUNTRY_REGION, CHANNEL_CLASS);
 GO
 
 --BV10
 
-CREATE OR ALTER VIEW BV10
+CREATE OR ALTER VIEW BV10_HighValue_Slow_Shipments
 AS
     SELECT TOP 100 PERCENT
         s.SALESTRANS_ID,
@@ -724,8 +735,7 @@ GO
 
 --BV11
 
-USE [2026DBFall_Joseph_Munyao_DB];
-GO
+
 
 /* BV11 (BQ11) – Every 2014 sale with its sales channel description and class, so channel performance can be reviewed */
 CREATE OR ALTER VIEW dbo.BV11_Sales_With_Channel
@@ -844,8 +854,7 @@ ORDER BY NEWID();
 --BV12
 
 
-USE [2026DBFall_Joseph_Munyao_DB];
-GO
+
 
 /* BV12 (BQ12) – Every channel, with its high-value (AMOUNT_SOLD > 500) (changed to 500 from 5000 to lower threshold to return values). Q4 2014 sales if any, plus the count of those sales per channel. Channels with no such sales show NULLs and a count of 0. */
 CREATE OR ALTER VIEW dbo.BV12_Channels_HighValue_Q4
@@ -905,8 +914,7 @@ GO
 --BV13
 
 
-USE [2026DBFall_Joseph_Munyao_DB];
-GO
+
 SET ANSI_NULLS ON; SET QUOTED_IDENTIFIER ON; SET ANSI_PADDING ON;
 SET ANSI_WARNINGS ON; SET ARITHABORT ON; SET CONCAT_NULL_YIELDS_NULL ON;
 SET NUMERIC_ROUNDABORT OFF;
@@ -991,9 +999,6 @@ WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101'
 GO
 
 --BV14
-
-USE [2026DBFall_Joseph_Munyao_DB];
-GO
 
 /* BV14 (BQ14) – 2014 largest and smallest quantity sold in a single transaction
                  by product category and country region (standard view) */
@@ -1099,8 +1104,7 @@ GO
 
 --BV15
 
-USE [2026DBFall_Joseph_Munyao_DB];
-GO
+
 
 /* BV15 (BQ15) – 2014 total revenue by sales channel class and month (standard view; INNER JOIN of sales_new and channels_new) */
 
@@ -1210,8 +1214,7 @@ GO
 
 --BV16
 
-USE [2026DBFall_Joseph_Munyao_DB];
-GO
+
 
 /* Column check: confirm the promo_new / sales_new column names (expect no MISSING) */
 SELECT t.TABLE_NAME, t.COLUMN_NAME,
@@ -1360,12 +1363,31 @@ WHERE PROMO_COST IS NULL;
 GO
 
 
+--BV17
+
+CREATE OR ALTER VIEW BV17_Actual_Discount_Discount_Rate AS
+
+SELECT
+    sales.SALESTRANS_ID,
+    sales.QUANTITY_SOLD,
+    sales.UNIT_PRICE,
+    sales.PROD_ID,
+    prod.PROD_LIST_PRICE,
+    (sales.UNIT_PRICE * sales.QUANTITY_SOLD) AS AMOUNT_SOLD,
+    (prod.PROD_LIST_PRICE - sales.UNIT_PRICE) AS DISCOUNT,
+    ((prod.PROD_LIST_PRICE - sales.UNIT_PRICE) * 100 / prod.PROD_LIST_PRICE) AS DISCOUNT_RATE
+FROM sales_new as sales
+JOIN products_new as prod
+ON sales.PROD_ID = prod.PROD_ID
+
+GO
+
+SELECT * FROM BV17_Actual_Discount_Discount_Rate    
 
 --Users
 
 --Security access, accounts and mappings
-USE [2026DBFall_Joseph_Munyao_DB];
-GO
+
 
 /* Check if user exists and if not create   */
 IF DATABASE_PRINCIPAL_ID('U01') IS NULL CREATE USER U01 WITHOUT LOGIN;  -- Sales Manager
@@ -1382,6 +1404,7 @@ GRANT SELECT ON dbo.BV01_MultiChannel_Customers          TO U01;
 GRANT SELECT ON dbo.BV02_Sales_By_Region_Category        TO U01;
 GRANT SELECT ON dbo.BV02_Sales_By_Region_Category_IDX    TO U01;
 GRANT SELECT ON dbo.BV11_Sales_With_Channel              TO U01;
+GRANT SELECT ON dbo.BV17_Actual_Discount_Discount_Rate   TO U01;
 
 /* ---------------------------------------------------------------------
    U02 – Accountant / Finance: read + record payments (BV04 updates PAYMENT_DATE)
@@ -1390,6 +1413,7 @@ GRANT SELECT  ON dbo.BV03_Customer_Payment_Status        TO U02;
 GRANT SELECT  ON dbo.BV15_Revenue_By_ChannelClass_Month  TO U02;
 GRANT EXECUTE ON dbo.BV04_Record_Payment                 TO U02;
 GRANT SELECT, UPDATE (PAYMENT_DATE) ON dbo.sales_new     TO U02;
+GRANT SELECT ON dbo.BV17_Actual_Discount_Discount_Rate   TO U02;
 
 /* ---------------------------------------------------------------------
    U03 – Marketing Manager: read + extend promotions (BV06 updates PROMO_END_DATE)
@@ -1447,25 +1471,4 @@ BEGIN CATCH
 END CATCH;
 REVERT;
 GO
-
-
---Sales Manager
-CREATE USER U01 WITHOUT LOGIN
-
---Accountant / Finance Manager
-CREATE USER U02 WITHOUT LOGIN
-
---Marketing Manager 
-CREATE USER U03 WITHOUT LOGIN
-
---Inventory / Product Manager 
-CREATE USER U04 WITHOUT LOGIN
-
---Executive / Senior Manager
-CREATE USER U05 WITHOUT LOGIN
-
-
-
-
-
 
