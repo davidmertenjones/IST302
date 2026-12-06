@@ -606,25 +606,119 @@ FROM BV05
 
 --BV06
 
+CREATE OR ALTER PROCEDURE BV06
+    @PromoId INT,
+    @Days    INT = 14
+AS
+BEGIN
+    SET NOCOUNT ON;
 
+    -- days must be positive
+    IF @Days <= 0
+    BEGIN
+        PRINT 'Days must be greater than 0.';
+        RETURN;
+    END
+
+    -- promotion must exist (and not NO PROMOTION)
+    IF NOT EXISTS (SELECT 1 FROM promo_new
+                   WHERE PROMO_ID = @PromoId
+                     AND PROMO_CATEGORY != 'NO PROMOTION')
+    BEGIN
+        PRINT 'Promotion not found.';
+        RETURN;
+    END
+
+    UPDATE promo_new
+    SET    PROMO_END_DATE = DATEADD(DAY, @Days, PROMO_END_DATE)
+    WHERE  PROMO_ID = @PromoId;
+
+    SELECT PROMO_ID, PROMO_NAME, PROMO_BEGIN_DATE, PROMO_END_DATE
+    FROM   promo_new
+    WHERE  PROMO_ID = @PromoId;
+END;
+GO
 
 --BV07
 
+CREATE OR ALTER VIEW BV07
+AS
+    -- sold in the first half of 2014
+    SELECT PROD_ID
+    FROM   sales_new
+    WHERE  SALE_DATE BETWEEN '2014-01-01' AND '2014-06-30'
 
+    EXCEPT
+
+    -- sold in the second half of 2014
+    SELECT PROD_ID
+    FROM   sales_new
+    WHERE  SALE_DATE BETWEEN '2014-07-01' AND '2014-12-31';
+GO
 
 --BV08
 
+CREATE OR ALTER PROCEDURE BV08
+AS
+BEGIN
+    SET NOCOUNT ON;
 
+    -- delete products with no sales
+    DELETE FROM products_new
+    OUTPUT deleted.PROD_ID, deleted.PROD_DESC
+    WHERE NOT EXISTS (SELECT 1 FROM sales_new
+                      WHERE sales_new.PROD_ID = products_new.PROD_ID);
+
+    PRINT CAST(@@ROWCOUNT AS VARCHAR(10)) + ' product(s) removed.';
+END;
+GO
 
 --BV09
 
+CREATE OR ALTER VIEW BV09
+WITH SCHEMABINDING
+AS
+    SELECT
+        MONTH(s.SALE_DATE)                            AS SALE_MONTH,
+        co.COUNTRY_REGION,
+        ch.CHANNEL_CLASS,
+        SUM(ISNULL(s.QUANTITY_SOLD * s.UNIT_PRICE, 0)) AS TOTAL_REVENUE,
+        SUM(s.QUANTITY_SOLD)                          AS TOTAL_UNITS,
+        COUNT_BIG(*)                                  AS TRANSACTION_COUNT
+    FROM dbo.sales_new    AS s
+    JOIN dbo.cust_new     AS c  ON c.CUST_ID     = s.CUST_ID
+    JOIN dbo.country_new  AS co ON co.COUNTRY_ID = c.COUNTRY_ID
+    JOIN dbo.channels_new AS ch ON ch.CHANNEL_ID = s.CHANNEL_ID
+    WHERE YEAR(s.SALE_DATE) = 2014
+    GROUP BY MONTH(s.SALE_DATE), co.COUNTRY_REGION, ch.CHANNEL_CLASS;
+GO
 
+CREATE UNIQUE CLUSTERED INDEX IX_BV09
+ON BV09 (SALE_MONTH, COUNTRY_REGION, CHANNEL_CLASS);
+GO
 
 --BV10
 
-
-
---BV11
+CREATE OR ALTER VIEW BV10
+AS
+    SELECT TOP 100 PERCENT
+        s.SALESTRANS_ID,
+        s.SALE_DATE,
+        s.SHIPPING_DATE,
+        DATEDIFF(DAY, s.SALE_DATE, s.SHIPPING_DATE) AS DAYS_TO_SHIP,
+        s.QUANTITY_SOLD * s.UNIT_PRICE              AS AMOUNT_SOLD,
+        c.CUST_FIRST_NAME + ' ' + c.CUST_LAST_NAME  AS CUSTOMER_NAME,
+        co.COUNTRY_NAME,
+        p.PROD_ID,
+        p.PROD_DESC
+    FROM sales_new    AS s
+    JOIN cust_new     AS c  ON c.CUST_ID     = s.CUST_ID
+    JOIN country_new  AS co ON co.COUNTRY_ID = c.COUNTRY_ID
+    JOIN products_new AS p  ON p.PROD_ID     = s.PROD_ID
+    WHERE s.SALE_DATE BETWEEN '2014-01-01' AND '2014-12-31'
+      AND s.QUANTITY_SOLD * s.UNIT_PRICE > 1000
+      AND DATEDIFF(DAY, s.SALE_DATE, s.SHIPPING_DATE) > 2
+    ORDER BY DAYS_TO_SHIP DESC, AMOUNT_SOLD DESC;
 
 GO
 
