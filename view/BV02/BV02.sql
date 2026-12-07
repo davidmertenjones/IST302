@@ -1,4 +1,4 @@
--- BV02: Sales by region, country and product category (U01 Sales Manager) - indexed view
+-- BV02: Sales by region, country and product category (U01 Sales Manager)
 CREATE OR ALTER VIEW dbo.BV02_Sales_By_Region_Category
 AS
 SELECT
