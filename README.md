@@ -25,16 +25,16 @@ Order of execution for files in repo (exclude /bak folder):
 # Create Business Views and Stored Procedures
 
 13. view/BV01/BV01.sql
-14. view/BV02/BV02.sql
-15. view/BV03/BV03.sql
+14. view/BV02/BV02_idx.sql
+15. view/BV03/BV03_idx.sql
 16. view/BV04/BV04.sql
 17. view/BV05/BV05.sql
 18. view/BV06/BV06.sql
-19. view/BV07/BV07.sql
-20. view/BV08/BV08.sql
+19. view/BV07/BV07_idx.sql
+20. view/BV08/BV08_idx.sql
 21. view/BV09/BV09.sql
 22. view/BV10/BV10.sql
-23. view/BV11/BV11.sql
+23. view/BV11/BV11_idx.sql
 24. view/BV12/BV12.sql
 25. view/BV13/BV13.sql
 26. view/BV14/BV14.sql
