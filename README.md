@@ -2,7 +2,7 @@
 
 Source code for the IST302 Final Project.
 
-Order of execution for files in repo:
+Order of execution for files in repo (exclude /bak folder):
 
 # Instantiate, Test, and Populate Database Tables
 
