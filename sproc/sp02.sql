@@ -1,4 +1,8 @@
 -- SP02: Delete products that have never been sold (U04 Inventory / Product Manager) - supports BQ08
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
+GO
+
 CREATE OR ALTER PROCEDURE SP02_Delete_Unsold_Products
 AS
 BEGIN
