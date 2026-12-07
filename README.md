@@ -20,7 +20,7 @@ Order of execution for files in repo:
 
 # Create Indexes on Tables
 
-12. schema/create_tables.sql
+12. schema/create_indexes.sql
 
 # Create Business Views and Stored Procedures
 
