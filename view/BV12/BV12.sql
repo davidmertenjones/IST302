@@ -1,0 +1,20 @@
+-- BV12: Largest and smallest single-sale quantity in 2014 by product category and region
+--       (U04 Inventory / Product Manager) - standard view (MAX/MIN not allowed in indexed views)
+CREATE OR ALTER VIEW dbo.BV12_Qty_Extremes_Category_Region
+AS
+SELECT
+    p.PROD_CATEGORY,
+    sr.COUNTRY_REGION,
+    MAX(s.QUANTITY_SOLD) AS MAX_QTY_SINGLE_TRANSACTION,
+    MIN(s.QUANTITY_SOLD) AS MIN_QTY_SINGLE_TRANSACTION
+FROM dbo.SALES_TRANSACTION AS s
+INNER JOIN dbo.CUSTOMER       AS c  ON c.CUST_ID              = s.CUST_ID
+INNER JOIN dbo.STATE_PROVINCE AS sp ON sp.CUST_STATE_PROVINCE = c.CUST_STATE_PROVINCE
+INNER JOIN dbo.COUNTRY        AS co ON co.COUNTRY_ID          = sp.COUNTRY_ID
+INNER JOIN dbo.SUBREGION      AS sr ON sr.COUNTRY_SUBREGION   = co.COUNTRY_SUBREGION
+INNER JOIN dbo.PRODUCT        AS p  ON p.PROD_ID              = s.PROD_ID
+WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101'
+GROUP BY p.PROD_CATEGORY, sr.COUNTRY_REGION;
+GO
+
+SELECT * FROM dbo.BV12_Qty_Extremes_Category_Region ORDER BY PROD_CATEGORY, COUNTRY_REGION;

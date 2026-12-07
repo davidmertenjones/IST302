@@ -1,0 +1,23 @@
+-- BV07: 2014 monthly revenue, units and transactions by region and channel class (U05)
+CREATE OR ALTER VIEW dbo.BV07_Monthly_Revenue_Region_Channel
+AS
+SELECT
+    MONTH(s.SALE_DATE)                             AS SALE_MONTH,
+    sr.COUNTRY_REGION,
+    ch.CHANNEL_CLASS,
+    SUM(ISNULL(s.QUANTITY_SOLD * s.UNIT_PRICE, 0)) AS TOTAL_REVENUE,
+    SUM(s.QUANTITY_SOLD)                           AS TOTAL_UNITS,
+    COUNT_BIG(*)                                   AS TRANSACTION_COUNT
+FROM dbo.SALES_TRANSACTION AS s
+JOIN dbo.CUSTOMER       AS c  ON c.CUST_ID              = s.CUST_ID
+JOIN dbo.STATE_PROVINCE AS sp ON sp.CUST_STATE_PROVINCE = c.CUST_STATE_PROVINCE
+JOIN dbo.COUNTRY        AS co ON co.COUNTRY_ID          = sp.COUNTRY_ID
+JOIN dbo.SUBREGION      AS sr ON sr.COUNTRY_SUBREGION   = co.COUNTRY_SUBREGION
+JOIN dbo.CHANNEL        AS ch ON ch.CHANNEL_ID          = s.CHANNEL_ID
+WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101'
+GROUP BY MONTH(s.SALE_DATE), sr.COUNTRY_REGION, ch.CHANNEL_CLASS;
+GO
+
+SELECT *
+FROM dbo.BV07_Monthly_Revenue_Region_Channel
+ORDER BY SALE_MONTH, COUNTRY_REGION, CHANNEL_CLASS;

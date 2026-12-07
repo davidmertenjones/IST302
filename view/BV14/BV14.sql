@@ -1,0 +1,24 @@
+-- BV14: 2014 transactions, revenue and promotion cost by promotion category (U03 Marketing Manager)
+CREATE OR ALTER VIEW dbo.BV14_Promotion_Performance_Cost
+AS
+SELECT
+    ps.PROMO_CATEGORY,
+    COUNT(*)            AS PROMOTIONS_WITH_SALES,
+    SUM(x.TXN_COUNT)    AS TRANSACTION_COUNT,
+    SUM(x.REVENUE)      AS TOTAL_REVENUE,
+    SUM(pm.PROMO_COST)  AS TOTAL_PROMO_COST
+FROM (
+    SELECT
+        s.PROMO_ID,
+        COUNT(*)                            AS TXN_COUNT,
+        SUM(s.QUANTITY_SOLD * s.UNIT_PRICE) AS REVENUE
+    FROM dbo.SALES_TRANSACTION AS s
+    WHERE s.SALE_DATE >= '20140101' AND s.SALE_DATE < '20150101'
+    GROUP BY s.PROMO_ID
+) AS x
+INNER JOIN dbo.PROMOTION         AS pm ON pm.PROMO_ID          = x.PROMO_ID
+INNER JOIN dbo.PROMO_SUBCATEGORY AS ps ON ps.PROMO_SUBCATEGORY = pm.PROMO_SUBCATEGORY
+GROUP BY ps.PROMO_CATEGORY;
+GO
+
+SELECT * FROM dbo.BV14_Promotion_Performance_Cost ORDER BY TOTAL_REVENUE DESC;
