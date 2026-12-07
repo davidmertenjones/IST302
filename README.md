@@ -7,16 +7,16 @@ Order of execution for files in repo (exclude /bak folder):
 # Instantiate, Test, and Populate Database Tables
 
 1. schema/create_tables.sql
-2. test/check_constraints_CHANNEL.sql
-3. test/check_constraints_COUNTRY.sql
-4. test/check_constraints_CUSTOMER.sql
-5. test/check_constraints_PRODUCT.sql
-6. test/check_constraints_PROMOTION.sql
-7. test/check_constraints_PROMO_SUBCATEGORY.sql
-8. test/check_constraints_SALES_TRANSACTION.sql
-9. test/check_constraints_STATE_PROVINCE.sql
-10. test/check_constraints_SUBREGION.sql
-11. db/load_data.sql
+2. db/load_data.sql
+3. test/check_constraints_CHANNEL.sql
+4. test/check_constraints_COUNTRY.sql
+5. test/check_constraints_CUSTOMER.sql
+6. test/check_constraints_PRODUCT.sql
+7. test/check_constraints_PROMOTION.sql
+8. test/check_constraints_PROMO_SUBCATEGORY.sql
+9. test/check_constraints_SALES_TRANSACTION.sql
+10. test/check_constraints_STATE_PROVINCE.sql
+11. test/check_constraints_SUBREGION.sql 
 
 # Create Indexes on Tables
 
