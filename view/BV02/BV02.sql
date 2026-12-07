@@ -1,6 +1,5 @@
 -- BV02: Sales by region, country and product category (U01 Sales Manager) - indexed view
 CREATE OR ALTER VIEW dbo.BV02_Sales_By_Region_Category
-WITH SCHEMABINDING
 AS
 SELECT
     sr.COUNTRY_REGION,
@@ -17,11 +16,7 @@ JOIN dbo.PRODUCT        AS p  ON p.PROD_ID              = s.PROD_ID
 GROUP BY sr.COUNTRY_REGION, co.COUNTRY_NAME, p.PROD_CATEGORY;
 GO
 
-CREATE UNIQUE CLUSTERED INDEX IX_BV02
-    ON dbo.BV02_Sales_By_Region_Category (COUNTRY_REGION, COUNTRY_NAME, PROD_CATEGORY);
-GO
-
 -- Use
 SELECT *
-FROM dbo.BV02_Sales_By_Region_Category WITH (NOEXPAND)
+FROM dbo.BV02_Sales_By_Region_Category
 ORDER BY COUNTRY_REGION, COUNTRY_NAME, PROD_CATEGORY;
